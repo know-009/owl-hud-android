@@ -22,6 +22,34 @@ android {
         }
     }
 
+    // CI 는 ~/.android/debug.keystore 를 캐시로 유지해 모든 버전이 같은 인증서로 서명되게 한다.
+    // AGP 의 기본 경로 추론에 맡기지 않고 실제 파일 경로를 못박아 서명 키가 바뀌지 않게 한다.
+    signingConfigs {
+        getByName("debug").apply {
+            val candidates = listOfNotNull(
+                System.getenv("OWL_DEBUG_KEYSTORE"),
+                System.getenv("HOME")?.let { "$it/.android/debug.keystore" },
+                System.getProperty("user.home")?.let { "$it/.android/debug.keystore" }
+            ).map { java.io.File(it) }
+            val picked = candidates.firstOrNull { it.isFile }
+            println("[owl] debug keystore 후보: " + candidates.joinToString { "${it.absolutePath}(exists=${it.isFile})" })
+            if (picked != null) {
+                storeFile = picked
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+                println("[owl] debug 서명 키 = ${picked.absolutePath}")
+                runCatching {
+                    val ks = java.security.KeyStore.getInstance(picked, "android".toCharArray())
+                    val cert = ks.getCertificate("androiddebugkey")
+                    val md = java.security.MessageDigest.getInstance("SHA-256")
+                    val fp = md.digest(cert.encoded).joinToString(":") { "%02X".format(it) }
+                    println("[owl] debug keystore cert SHA-256 = $fp")
+                }.onFailure { println("[owl] debug keystore 읽기 실패: ${it.message}") }
+            }
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
