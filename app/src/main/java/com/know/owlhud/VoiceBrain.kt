@@ -287,8 +287,11 @@ class VoiceBrain(
         errorStreak = 0
         val old = recognizer
         recognizer = null
-        runCatching { old?.cancel() }
-        runCatching { old?.destroy() }
+        // 콜백 안에서 곧바로 destroy 하면 인식기 상태가 꼬일 수 있어 다음 루프에서 버린다.
+        main.post {
+            runCatching { old?.cancel() }
+            runCatching { old?.destroy() }
+        }
         main.postDelayed({
             if (!running || muted) return@postDelayed
             ensureRecognizer()
