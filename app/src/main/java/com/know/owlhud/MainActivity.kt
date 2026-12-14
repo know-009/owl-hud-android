@@ -10,9 +10,13 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,15 +44,19 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -81,11 +89,17 @@ class MainActivity : ComponentActivity() {
     private var gazeX by mutableStateOf(0f)
     private var gazeY by mutableStateOf(0f)
     private var statusText by mutableStateOf("부엉아, 하고 불러 보세요")
-    private var answerText by mutableStateOf("")
     private var pcOnline by mutableStateOf(false)
     private var muted by mutableStateOf(false)
     private var showSettings by mutableStateOf(false)
     private var lastFaceAt = System.currentTimeMillis()
+
+    // 지금 화면에 떠 있는 대화 자막(최신이 맨 아래)과 듣는 중인 말
+    private var chat by mutableStateOf<List<ChatLine>>(emptyList())
+    private var partialText by mutableStateOf("")
+    // 버튼·배지는 평소 숨기고, 화면을 누르면 5초만 보여 준다.
+    private var showControls by mutableStateOf(false)
+    private var controlsTick by mutableStateOf(0)
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -105,27 +119,41 @@ class MainActivity : ComponentActivity() {
             "부엉아, 하고 불러 보세요"
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
 
         setContent {
             MaterialTheme(
                 colorScheme = darkColorScheme(
                     primary = Color(0xFFE8B33A),
-                    background = Color(0xFF0B0E18),
+                    background = Color.Black,
                     surface = Color(0xFF121729)
                 )
             ) {
+                // 버튼은 누른 뒤 5초 동안만 보이고 다시 숨는다(설정 창이 열려 있으면 유지).
+                LaunchedEffect(showControls, controlsTick, showSettings) {
+                    if (showControls && !showSettings) {
+                        delay(5000)
+                        showControls = false
+                    }
+                }
                 HudScreen(
                     state = owlState,
                     gazeX = gazeX,
                     gazeY = gazeY,
                     facePresent = facePresent,
-                    status = statusText,
-                    answer = answerText,
+                    hint = statusText,
+                    chat = chat,
+                    partial = partialText,
                     pcOnline = pcOnline,
                     muted = muted,
+                    showControls = showControls,
                     onMic = { onMicTap() },
                     onMute = { toggleMute() },
-                    onSettings = { showSettings = true }
+                    onSettings = {
+                        showControls = true
+                        showSettings = true
+                    },
+                    onTapScreen = { revealControls() }
                 )
                 if (showSettings) {
                     SettingsDialog(
@@ -195,7 +223,10 @@ class MainActivity : ComponentActivity() {
         val brain = VoiceBrain(
             context = this,
             onWake = { onWake() },
-            onCommand = { text -> handleUserText(text) }
+            onCommand = { text -> handleUserText(text) },
+            onPartialText = { text -> partialText = text.take(120) },
+            onAwakeChanged = { on -> onVoiceAwake(on) },
+            onDebug = { msg -> statusText = msg }
         )
         if (!brain.available) {
             statusText = "이 기기에서 음성 인식을 쓸 수 없어요"
@@ -209,7 +240,7 @@ class MainActivity : ComponentActivity() {
         pc = PcLinkClient(
             onState = { on -> pcOnline = on },
             onEvent = { text ->
-                answerText = text
+                reply(text)
                 lastFaceAt = System.currentTimeMillis()
                 pulse(OwlState.DONE, Mood.GREET, 2200)
             }
@@ -268,17 +299,53 @@ class MainActivity : ComponentActivity() {
         lastFaceAt = System.currentTimeMillis()
         owlState = OwlState.LISTENING
         synth.play(Mood.WAKE)
-        answerText = ""
+        partialText = ""
         statusText = "듣고 있어요…"
+    }
+
+    /**
+     * 호출어를 듣기 시작/그만두는 순간. 10초가 지나면 반드시 IDLE 로 풀어
+     * 화면이 "듣고 있어요…" 에 얼어붙지 않게 한다.
+     */
+    private fun onVoiceAwake(on: Boolean) {
+        if (on) {
+            if (owlState == OwlState.SLEEP) owlState = OwlState.LISTENING
+            statusText = "듣고 있어요…"
+        } else {
+            partialText = ""
+            if (owlState == OwlState.LISTENING) {
+                owlState = OwlState.IDLE
+                statusText = "부엉아, 하고 불러 보세요"
+            }
+        }
+    }
+
+    private fun revealControls() {
+        showControls = true
+        controlsTick++
+    }
+
+    // ---------------------------------------------------------------- 대화 자막
+
+    private fun pushChat(fromUser: Boolean, text: String) {
+        val t = text.trim()
+        if (t.isEmpty()) return
+        val next = chat + ChatLine(fromUser, t)
+        chat = if (next.size > 7) next.takeLast(7) else next
+    }
+
+    /** 부엉이의 대답을 화면 자막에 한 줄 올린다. */
+    private fun reply(text: String) {
+        pushChat(fromUser = false, text = text)
     }
 
     private fun onMicTap() {
         if (muted) {
-            answerText = "무음 모드예요. 오른쪽 버튼으로 켜 주세요."
+            reply("무음 모드예요. 오른쪽 버튼으로 켜 주세요.")
             return
         }
         if (!hasPermission(Manifest.permission.RECORD_AUDIO)) {
-            answerText = "마이크 권한을 허용해 주세요."
+            reply("마이크 권한을 허용해 주세요.")
             requestPermissions()
             return
         }
@@ -291,7 +358,7 @@ class MainActivity : ComponentActivity() {
         if (muted == on) return
         muted = on
         synth.enabled = settings.soundEnabled && !on
-        voice?.muted = on
+        voice?.setMuted(on)
         if (on) {
             voice?.stop()
             voice = null
@@ -299,12 +366,11 @@ class MainActivity : ComponentActivity() {
             gaze = null
             facePresent = false
             owlState = OwlState.SLEEP
-            answerText = ""
+            partialText = ""
             statusText = "무음 모드 · 마이크와 카메라를 껐어요"
         } else {
             owlState = OwlState.IDLE
             statusText = "부엉아, 하고 불러 보세요"
-            answerText = ""
             startCamera()
             startVoice()
         }
@@ -325,7 +391,7 @@ class MainActivity : ComponentActivity() {
         pc?.send(action, args) ?: false
 
     private fun offline() {
-        answerText = "PC가 연결되지 않았어요. ⚙ 설정에서 PC 주소를 확인하고, PC에서 에이전트를 켜 주세요."
+        reply("PC가 연결되지 않았어요. ⚙ 설정에서 PC 주소를 확인하고, PC에서 에이전트를 켜 주세요.")
         owlState = OwlState.ERROR
         synth.play(Mood.FAIL)
         scope.launch {
@@ -338,17 +404,19 @@ class MainActivity : ComponentActivity() {
         val text = raw.trim()
         if (text.isEmpty()) return
         lastFaceAt = System.currentTimeMillis()
+        partialText = ""
+        pushChat(fromUser = true, text = text)
 
         when (val intent = IntentParser.parse(text)) {
             is Intent.Greet -> {
-                answerText = "네, 부엉! 부르셨어요?"
+                reply("네, 부엉! 부르셨어요?")
                 pulse(OwlState.GREET, Mood.GREET, 1200)
             }
 
             is Intent.Sleep -> {
                 owlState = OwlState.SLEEP
                 synth.play(Mood.CALM)
-                answerText = "조용히 있을게요. 부르면 바로 갈게요."
+                reply("조용히 있을게요. 부르면 바로 갈게요.")
             }
 
             is Intent.Mute -> {
@@ -357,7 +425,7 @@ class MainActivity : ComponentActivity() {
 
             is Intent.Volume -> {
                 if (sendPc("volume", JSONObject().put("delta", intent.delta))) {
-                    answerText = if (intent.delta > 0) "볼륨 올렸어요" else "볼륨 내렸어요"
+                    reply(if (intent.delta > 0) "볼륨 올렸어요" else "볼륨 내렸어요")
                     pulse(OwlState.DONE, Mood.DONE, 900)
                 } else {
                     offline()
@@ -366,7 +434,7 @@ class MainActivity : ComponentActivity() {
 
             is Intent.SetVolume -> {
                 if (sendPc("set_volume", JSONObject().put("percent", intent.percent))) {
-                    answerText = "볼륨 ${intent.percent}%로 맞췄어요"
+                    reply("볼륨 ${intent.percent}%로 맞췄어요")
                     pulse(OwlState.DONE, Mood.DONE, 900)
                 } else {
                     offline()
@@ -375,11 +443,13 @@ class MainActivity : ComponentActivity() {
 
             is Intent.Media -> {
                 if (sendPc("media", JSONObject().put("act", intent.action))) {
-                    answerText = when (intent.action) {
-                        "next" -> "다음 곡으로 넘겼어요"
-                        "prev" -> "이전 곡으로 돌아갔어요"
-                        else -> "재생/일시정지를 눌렀어요"
-                    }
+                    reply(
+                        when (intent.action) {
+                            "next" -> "다음 곡으로 넘겼어요"
+                            "prev" -> "이전 곡으로 돌아갔어요"
+                            else -> "재생/일시정지를 눌렀어요"
+                        }
+                    )
                     pulse(OwlState.DONE, Mood.DONE, 900)
                 } else {
                     offline()
@@ -388,11 +458,11 @@ class MainActivity : ComponentActivity() {
 
             is Intent.Timer -> {
                 timerJob?.cancel()
-                answerText = "${intent.label} 타이머를 걸었어요"
+                reply("${intent.label} 타이머를 걸었어요")
                 pulse(OwlState.DONE, Mood.GREET, 900)
                 timerJob = scope.launch {
                     delay(intent.seconds * 1000L)
-                    answerText = "⏰ ${intent.label} 지났어요!"
+                    reply("⏰ ${intent.label} 지났어요!")
                     owlState = OwlState.DONE
                     synth.play(Mood.EXCITED)
                     vibrate()
@@ -408,7 +478,7 @@ class MainActivity : ComponentActivity() {
                         JSONObject().put("query", intent.query).put("engine", intent.engine)
                     )
                 ) {
-                    answerText = "'${intent.query}' 찾는 중이에요"
+                    reply("'${intent.query}' 찾는 중이에요")
                     pulse(OwlState.DONE, Mood.GREET, 1200)
                 } else {
                     offline()
@@ -418,7 +488,7 @@ class MainActivity : ComponentActivity() {
             is Intent.Memo -> {
                 store.appendMemo(intent.text)
                 pc?.send("memo", JSONObject().put("text", intent.text))
-                answerText = "메모 저장 · ${intent.text}"
+                reply("메모 저장 · ${intent.text}")
                 pulse(OwlState.DONE, Mood.DONE, 1600)
             }
 
@@ -428,7 +498,7 @@ class MainActivity : ComponentActivity() {
 
     private fun askAi(prompt: String) {
         if (!settings.hasAiKey) {
-            answerText = "AI 키가 없어요. ⚙ 설정에서 Groq 또는 Gemini 키를 넣어 주세요."
+            reply("AI 키가 없어요. ⚙ 설정에서 Groq 또는 Gemini 키를 넣어 주세요.")
             owlState = OwlState.ERROR
             synth.play(Mood.FAIL)
             scope.launch {
@@ -439,20 +509,20 @@ class MainActivity : ComponentActivity() {
         }
         owlState = OwlState.THINKING
         synth.play(Mood.THINK)
-        answerText = "생각 중…"
+        statusText = "생각 중…"
         scope.launch {
             val started = System.currentTimeMillis()
             val result = runCatching { ai.ask(settings, prompt) }
             val spent = System.currentTimeMillis() - started
             if (spent < 900L) delay(900L - spent)
-            result.onSuccess { reply ->
-                answerText = reply
+            result.onSuccess { replyText ->
+                reply(replyText)
                 owlState = OwlState.DONE
                 synth.play(Mood.DONE)
                 delay(3200)
                 if (owlState == OwlState.DONE) owlState = OwlState.IDLE
             }.onFailure { e ->
-                answerText = e.message ?: "AI 응답을 못 받았어요"
+                reply(e.message ?: "AI 응답을 못 받았어요")
                 owlState = OwlState.ERROR
                 synth.play(Mood.FAIL)
                 delay(2600)
@@ -499,80 +569,132 @@ class MainActivity : ComponentActivity() {
 
 // -------------------------------------------------------------------- 화면
 
+/** 화면에 남는 대화 한 줄. fromUser=false 면 부엉이의 말. */
+data class ChatLine(val fromUser: Boolean, val text: String)
+
 @Composable
 private fun HudScreen(
     state: OwlState,
     gazeX: Float,
     gazeY: Float,
     facePresent: Boolean,
-    status: String,
-    answer: String,
+    hint: String,
+    chat: List<ChatLine>,
+    partial: String,
     pcOnline: Boolean,
     muted: Boolean,
+    showControls: Boolean,
     onMic: () -> Unit,
     onMute: () -> Unit,
-    onSettings: () -> Unit
+    onSettings: () -> Unit,
+    onTapScreen: () -> Unit
 ) {
+    // 밤에 거슬리지 않는 완전 검정 바탕. 부엉이와 아래 자막만 남긴다.
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xFF0A0D16), Color(0xFF161C30), Color(0xFF0A0D16))
-                )
-            )
+            .background(Color.Black)
+            .pointerInput(Unit) {
+                detectTapGestures(onTap = { onTapScreen() })
+            }
     ) {
         OwlStage(
             state = state,
             gazeX = gazeX,
             gazeY = gazeY,
             facePresent = facePresent,
-            modifier = Modifier.fillMaxSize()
-        )
-
-        Row(
             modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(18.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            StatusBadge(if (pcOnline) "PC ONLINE" else "PC OFFLINE", pcOnline)
-            Spacer(Modifier.width(10.dp))
-            RoundButton("⚙", false, onSettings, 44)
-        }
+                .fillMaxSize()
+                .padding(bottom = 88.dp)
+        )
 
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(horizontal = 22.dp)
+                .padding(horizontal = 24.dp)
                 .padding(bottom = 22.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Bottom
         ) {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = Color(0xCC121729)),
-                shape = RoundedCornerShape(22.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
-                    Text(
-                        text = answer.ifBlank { status },
-                        color = if (answer.isBlank()) Color(0xFF9C93C4) else Color(0xFFF2EEFF),
-                        fontSize = 17.sp,
-                        lineHeight = 24.sp
+            AnimatedVisibility(visible = showControls, enter = fadeIn(), exit = fadeOut()) {
+                Row(
+                    modifier = Modifier.padding(bottom = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RoundButton(
+                        label = if (muted) "🔇" else "🎤",
+                        active = state == OwlState.LISTENING,
+                        onClick = onMic,
+                        size = 58
                     )
+                    Spacer(Modifier.width(16.dp))
+                    RoundButton2(if (muted) "🙈" else "🔊", muted, onMute)
                 }
             }
-            Spacer(Modifier.height(16.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                RoundButton(
-                    label = if (muted) "🔇" else "🎤",
-                    active = state == OwlState.LISTENING,
-                    onClick = onMic,
-                    size = 66
+            Transcript(chat = chat, partial = partial, hint = hint)
+        }
+
+        AnimatedVisibility(
+            visible = showControls,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.TopEnd)
+        ) {
+            Row(
+                modifier = Modifier.padding(18.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                StatusBadge(if (pcOnline) "PC ONLINE" else "PC OFFLINE", pcOnline)
+                Spacer(Modifier.width(10.dp))
+                RoundButton("⚙", false, onSettings, 44)
+            }
+        }
+    }
+}
+
+/**
+ * 화면 아래에서 위로 쌓이는 대화 자막.
+ * 오래된 줄은 위로 밀리며 흐려지고, 지금 듣고 있는 말은 맨 아래에 파랗게 보인다.
+ */
+@Composable
+private fun Transcript(chat: List<ChatLine>, partial: String, hint: String) {
+    val shadow = Shadow(color = Color(0xFF000000), blurRadius = 14f)
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.Bottom) {
+        if (chat.isEmpty() && partial.isBlank()) {
+            Text(
+                text = hint,
+                color = Color(0x59FFFFFF),
+                fontSize = 13.sp,
+                style = TextStyle(shadow = shadow)
+            )
+        } else {
+            val n = chat.size
+            chat.forEachIndexed { i, line ->
+                val fade = if (n <= 1) 1f else 0.28f + 0.72f * ((i + 1).toFloat() / n)
+                Text(
+                    text = if (line.fromUser) "나 · ${line.text}" else "🦉 ${line.text}",
+                    color = if (line.fromUser) Color(0xFFA9C9FF) else Color(0xFFF4EDDA),
+                    fontSize = if (line.fromUser) 15.sp else 16.sp,
+                    lineHeight = 22.sp,
+                    style = TextStyle(shadow = shadow),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 3.dp)
+                        .alpha(fade)
                 )
-                Spacer(Modifier.width(18.dp))
-                RoundButton2(if (muted) "🙈" else "🔊", muted, onMute)
+            }
+            if (partial.isNotBlank()) {
+                Text(
+                    text = "🎤 $partial",
+                    color = Color(0xFF7FB6FF),
+                    fontSize = 15.sp,
+                    lineHeight = 21.sp,
+                    style = TextStyle(shadow = shadow),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 5.dp)
+                )
             }
         }
     }
