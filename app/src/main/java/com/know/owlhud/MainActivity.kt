@@ -358,7 +358,7 @@ class MainActivity : ComponentActivity() {
         if (muted == on) return
         muted = on
         synth.enabled = settings.soundEnabled && !on
-        voice?.setMuted(on)
+        voice?.muteEnabled(on)
         if (on) {
             voice?.stop()
             voice = null

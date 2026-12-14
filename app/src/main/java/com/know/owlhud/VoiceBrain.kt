@@ -221,7 +221,7 @@ class VoiceBrain(
     }
 
     /** 마이크 음소거. 켜면 듣기를 멈추고 끄면 다시 시작한다. */
-    fun setMuted(on: Boolean) {
+    fun muteEnabled(on: Boolean) {
         muted = on
         if (on) {
             main.removeCallbacksAndMessages(null)
