@@ -277,15 +277,15 @@ private fun DrawScope.drawOwlScene(a: OwlAnimator, state: OwlState, qPaint: andr
 
             // 귀깃 (뒤)
             val tuft = Path().apply {
-                moveTo(-s * 0.26f, -s * 0.42f)
-                lineTo(-s * 0.35f, -s * 0.63f)
-                lineTo(-s * 0.09f, -s * 0.48f)
+                moveTo(-s * 0.25f, -s * 0.43f)
+                lineTo(-s * 0.33f, -s * 0.57f)
+                lineTo(-s * 0.08f, -s * 0.49f)
                 close()
             }
             val tuftR = Path().apply {
-                moveTo(s * 0.26f, -s * 0.42f)
-                lineTo(s * 0.35f, -s * 0.63f)
-                lineTo(s * 0.09f, -s * 0.48f)
+                moveTo(s * 0.25f, -s * 0.43f)
+                lineTo(s * 0.33f, -s * 0.57f)
+                lineTo(s * 0.08f, -s * 0.49f)
                 close()
             }
             drawPath(tuft, Color(0xFFC9BCF0), alpha = al)
@@ -294,17 +294,17 @@ private fun DrawScope.drawOwlScene(a: OwlAnimator, state: OwlState, qPaint: andr
             // 날개 (몸 뒤)
             rotate(-15f, pivot = Offset(-s * 0.26f, -s * 0.02f)) {
                 drawOval(
-                    brush = Brush.linearGradient(listOf(Color(0xFFDBCFF7), Color(0xFFB9A7E8))),
-                    topLeft = Offset(-s * 0.37f, -s * 0.17f + flapLift * s),
-                    size = Size(s * 0.15f, s * 0.38f),
+                    brush = Brush.linearGradient(listOf(Color(0xFFDCCFF8), Color(0xFFBFACE9))),
+                    topLeft = Offset(-s * 0.375f, -s * 0.17f + flapLift * s),
+                    size = Size(s * 0.16f, s * 0.38f),
                     alpha = al
                 )
             }
             rotate(15f, pivot = Offset(s * 0.26f, -s * 0.02f)) {
                 drawOval(
-                    brush = Brush.linearGradient(listOf(Color(0xFFDBCFF7), Color(0xFFB9A7E8))),
-                    topLeft = Offset(s * 0.22f, -s * 0.17f - flapLift * s),
-                    size = Size(s * 0.15f, s * 0.38f),
+                    brush = Brush.linearGradient(listOf(Color(0xFFDCCFF8), Color(0xFFBFACE9))),
+                    topLeft = Offset(s * 0.215f, -s * 0.17f - flapLift * s),
+                    size = Size(s * 0.16f, s * 0.38f),
                     alpha = al
                 )
             }
@@ -329,9 +329,23 @@ private fun DrawScope.drawOwlScene(a: OwlAnimator, state: OwlState, qPaint: andr
                 alpha = al * 0.92f
             )
 
-            val eyeY = -s * 0.17f
-            val eyeDx = s * 0.145f
-            val eyeR = s * 0.135f * (if (state == OwlState.LISTENING) 1.05f else 1f)
+            // 불광 빰
+            drawOval(
+                color = Color(0xFFFFAABE),
+                topLeft = Offset(-s * 0.245f, s * 0.005f),
+                size = Size(s * 0.070f, s * 0.050f),
+                alpha = al * 0.27f
+            )
+            drawOval(
+                color = Color(0xFFFFAABE),
+                topLeft = Offset(s * 0.175f, s * 0.005f),
+                size = Size(s * 0.070f, s * 0.050f),
+                alpha = al * 0.27f
+            )
+
+            val eyeY = -s * 0.175f
+            val eyeDx = s * 0.155f
+            val eyeR = s * 0.138f * (if (state == OwlState.LISTENING) 1.05f else 1f)
             val blinkK = a.blink.coerceIn(0f, 1f)
 
             // 눈
@@ -379,29 +393,29 @@ private fun DrawScope.drawOwlScene(a: OwlAnimator, state: OwlState, qPaint: andr
 
             // 금테 안경
             val gold = Color(0xFFE8B33A)
-            val gR = s * 0.166f
+            val gR = s * 0.160f
             for (sgn in listOf(-1f, 1f)) {
-                drawCircle(gold, gR, Offset(sgn * eyeDx, eyeY), style = Stroke(width = s * 0.016f), alpha = al)
+                drawCircle(gold, gR, Offset(sgn * eyeDx, eyeY), style = Stroke(width = s * 0.015f), alpha = al)
             }
-            drawLine(gold, Offset(-eyeDx + gR * 0.82f, eyeY), Offset(eyeDx - gR * 0.82f, eyeY), strokeWidth = s * 0.015f, alpha = al)
-            drawLine(gold, Offset(-eyeDx - gR, eyeY - s * 0.005f), Offset(-s * 0.29f, eyeY - s * 0.03f), strokeWidth = s * 0.013f, alpha = al)
-            drawLine(gold, Offset(eyeDx + gR, eyeY - s * 0.005f), Offset(s * 0.29f, eyeY - s * 0.03f), strokeWidth = s * 0.013f, alpha = al)
+            drawLine(gold, Offset(-eyeDx + gR * 0.90f, eyeY), Offset(eyeDx - gR * 0.90f, eyeY), strokeWidth = s * 0.014f, alpha = al)
+            drawLine(gold, Offset(-eyeDx - gR, eyeY - s * 0.005f), Offset(-s * 0.30f, eyeY - s * 0.03f), strokeWidth = s * 0.012f, alpha = al)
+            drawLine(gold, Offset(eyeDx + gR, eyeY - s * 0.005f), Offset(s * 0.30f, eyeY - s * 0.03f), strokeWidth = s * 0.012f, alpha = al)
 
             // 부리
             val beak = Path().apply {
-                moveTo(0f, -s * 0.015f)
-                lineTo(s * 0.040f, s * 0.030f)
-                lineTo(0f, s * 0.072f)
-                lineTo(-s * 0.040f, s * 0.030f)
+                moveTo(0f, -s * 0.020f)
+                lineTo(s * 0.046f, s * 0.032f)
+                lineTo(0f, s * 0.080f)
+                lineTo(-s * 0.046f, s * 0.032f)
                 close()
             }
             drawPath(beak, Color(0xFFE8A54A), alpha = al)
 
             // 마법 지팡이
-            val wandPivot = Offset(-s * 0.33f, -s * 0.02f)
+            val wandPivot = Offset(-s * 0.30f, s * 0.02f)
             val raised = a.wandRaise
-            val tipX = wandPivot.x - s * (0.05f + 0.11f * raised)
-            val tipY = wandPivot.y - s * (0.13f + 0.26f * raised)
+            val tipX = wandPivot.x - s * (0.06f + 0.11f * raised)
+            val tipY = wandPivot.y - s * (0.10f + 0.26f * raised)
             rotate(a.wandSpin * 180f / PI.toFloat(), pivot = wandPivot) {
                 drawLine(
                     color = Color(0xFF8A6A46),
@@ -411,7 +425,7 @@ private fun DrawScope.drawOwlScene(a: OwlAnimator, state: OwlState, qPaint: andr
                     cap = StrokeCap.Round,
                     alpha = al
                 )
-                drawPath(starPath(tipX, tipY, s * (0.050f + 0.014f * raised)), Color(0xFFFFD766), alpha = al)
+                drawPath(starPath(tipX, tipY, s * (0.052f + 0.014f * raised)), Color(0xFFFFD766), alpha = al)
 
                 if (a.glow > 0.02f) {
                     drawCircle(
