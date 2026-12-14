@@ -287,7 +287,7 @@ class MainActivity : ComponentActivity() {
         voice?.listenOnce()
     }
 
-    private fun setMuted(on: Boolean) {
+    private fun applyMute(on: Boolean) {
         if (muted == on) return
         muted = on
         synth.enabled = settings.soundEnabled && !on
@@ -310,7 +310,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun toggleMute() = setMuted(!muted)
+    private fun toggleMute() = applyMute(!muted)
 
     private fun pulse(state: OwlState, mood: Mood, holdMs: Long = 1400) {
         owlState = state
@@ -352,7 +352,7 @@ class MainActivity : ComponentActivity() {
             }
 
             is Intent.Mute -> {
-                setMuted(true)
+                applyMute(true)
             }
 
             is Intent.Volume -> {
