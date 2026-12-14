@@ -30,15 +30,15 @@ object IntentParser {
         val c = text.replace(Regex("\\s+"), "")
 
         // 인사
-        if (listOf("안녕", "반가", "잘잤", "좋은아침", "고마워").any { c.contains(it) }) return Intent.Greet()
-        if (listOf("잘자", "쉬어", "절전", "자리비움").any { c.contains(it) }) return Intent.Sleep()
+        if (listOf("안녕", "반가", "잘잤", "좋은아침", "고마워").any { c.contains(it) }) return Intent.Greet
+        if (listOf("잘자", "쉬어", "절전", "자리비움").any { c.contains(it) }) return Intent.Sleep
 
         // 볼륨
         Regex("볼륨\\s*(\\d{1,3})").find(text)?.let {
             val v = it.groupValues[1].toIntOrNull() ?: return@let
             return Intent.SetVolume(v.coerceIn(0, 100))
         }
-        if (c.contains("음소거") || c.contains("무음으로") || c.contains("소리꺼")) return Intent.Mute()
+        if (c.contains("음소거") || c.contains("무음으로") || c.contains("소리꺼")) return Intent.Mute
         if (c.contains("볼륨") || c.contains("음량") || c.contains("소리")) {
             if (UP.any { c.contains(it) }) return Intent.Volume(1)
             if (DOWN.any { c.contains(it) }) return Intent.Volume(-1)

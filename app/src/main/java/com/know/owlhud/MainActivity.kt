@@ -42,6 +42,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -611,13 +612,13 @@ private fun SettingsDialog(
     onDismiss: () -> Unit,
     onSave: (OwlSettings) -> Unit
 ) {
-    var provider by mutableStateOf(initial.provider)
-    var groq by mutableStateOf(initial.groqKey)
-    var gemini by mutableStateOf(initial.geminiKey)
-    var pcUrl by mutableStateOf(initial.pcUrl)
-    var wake by mutableStateOf(initial.wakeEnabled)
-    var sound by mutableStateOf(initial.soundEnabled)
-    var camera by mutableStateOf(initial.cameraEnabled)
+    var provider by remember { mutableStateOf(initial.provider) }
+    var groq by remember { mutableStateOf(initial.groqKey) }
+    var gemini by remember { mutableStateOf(initial.geminiKey) }
+    var pcUrl by remember { mutableStateOf(initial.pcUrl) }
+    var wake by remember { mutableStateOf(initial.wakeEnabled) }
+    var sound by remember { mutableStateOf(initial.soundEnabled) }
+    var camera by remember { mutableStateOf(initial.cameraEnabled) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
