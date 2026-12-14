@@ -12,10 +12,13 @@ jobs:
   # ──────────────────────────────────────────────────────────────────────
   # 서명 키 고정
   #   GitHub 러너는 빌드마다 ~/.android/debug.keystore 를 새로 만든다.
-  #   그래서 v1.0.0 / v1.0.1 은 서명 인증서가 달라 서로 덮어 설치가 안 됐다.
-  #   여기서 키를 한 번만 만들어 캐시(owl-hud-debug-keystore-v1)에 넣고,
-  #   이후 모든 빌드가 같은 키로 서명하게 한다.
-  #   → v1.0.2 위에 v1.0.3, v1.1.0 … 을 삭제 없이 덮어 설치할 수 있다.
+  #   그래서 v1.0.0 / v1.0.1 / v1.0.2(첫 빌드) 은 서명 인증서가 달라 서로 덮어
+  #   설치가 안 됐다. 여기서 키를 한 번만 만들고 오래 보관한다.
+  #    1순위: actions 캐시 (owl-hud-debug-keystore-v1)
+  #    2순위: 드래프트 릴리스 owl-keystore 의 debug.keystore 사본
+  #           (드래프트는 저장소 권한이 있어야만 보이므로 공개되지 않는다)
+  #    3순위: 새로 만들기 — 이 경우에만 다음 버전이 덮어 설치되지 않는다
+  #   → 이후 모든 빌드가 같은 인증서로 서명해 v1.0.3+ 를 삭제 없이 설치할 수 있다.
   # ──────────────────────────────────────────────────────────────────────
   keystore:
     name: fixed debug keystore
@@ -28,35 +31,62 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Restore debug keystore
+      - name: Restore debug keystore (cache)
         id: restore
         uses: actions/cache/restore@v4
         with:
           path: ~/.android/debug.keystore
           key: owl-hud-debug-keystore-v1
 
-      - name: Create debug keystore (only the first time)
+      - name: Restore debug keystore (backup copy)
+        if: steps.restore.outputs.cache-hit != 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p "$HOME/.android" /tmp/owlkey
+          gh release download owl-keystore -R "$GITHUB_REPOSITORY" -p debug.keystore -D /tmp/owlkey --clobber || true
+          if [ -f /tmp/owlkey/debug.keystore ]; then
+            cp /tmp/owlkey/debug.keystore "$HOME/.android/debug.keystore"
+            echo "백업 사본에서 키를 가져왔습니다"
+          fi
+
+      - name: Create debug keystore (only if there is none)
         if: steps.restore.outputs.cache-hit != 'true'
         run: |
           mkdir -p "$HOME/.android"
-          rm -f "$HOME/.android/debug.keystore"
-          keytool -genkeypair -v \
-            -keystore "$HOME/.android/debug.keystore" \
-            -storetype PKCS12 \
-            -storepass android \
-            -keypass android \
-            -alias androiddebugkey \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10950 \
-            -dname "CN=Android Debug,O=Android,C=US"
+          if [ ! -f "$HOME/.android/debug.keystore" ]; then
+            echo "기존 키가 없어 새로 만듭니다 — 이 경우 다음 버전은 덮어 설치되지 않습니다"
+            keytool -genkeypair -v \
+              -keystore "$HOME/.android/debug.keystore" \
+              -storetype PKCS12 \
+              -storepass android \
+              -keypass android \
+              -alias androiddebugkey \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10950 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
 
-      - name: Save debug keystore
+      - name: Save debug keystore (cache)
         if: steps.restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: ~/.android/debug.keystore
           key: owl-hud-debug-keystore-v1
+
+      - name: Back up debug keystore (draft release)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp "$HOME/.android/debug.keystore" /tmp/debug.keystore
+          gh release view owl-keystore -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 || \
+            gh release create owl-keystore -R "$GITHUB_REPOSITORY" --draft --target main \
+              --title "internal: 부엉이 APK 서명 키 백업 (지우지 마세요)" \
+              --notes "GitHub Actions 가 자동으로 관리합니다. debug.keystore 가 앱 서명 키입니다. 이 릴리스를 지우면 다음 빌드가 새 키로 서명되어 앱을 덮어 설치할 수 없게 됩니다."
+          gh release upload owl-keystore /tmp/debug.keystore -R "$GITHUB_REPOSITORY" --clobber
 
       - name: Show signing certificate (SHA256)
         run: |
@@ -88,7 +118,7 @@ jobs:
           yes | sdkmanager --licenses > /dev/null || true
           sdkmanager --install "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
-      # 위 keystore 작업이 캐시에 넣어 둔 키를 그대로 가져온다(빌드 실패해도 키 유지).
+      # 위 keystore 작업이 보관한 키를 그대로 가져온다(빌드가 실패해도 키는 남는다).
       - name: Restore debug keystore
         uses: actions/cache/restore@v4
         with:
