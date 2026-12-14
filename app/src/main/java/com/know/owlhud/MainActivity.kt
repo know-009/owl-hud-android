@@ -99,6 +99,11 @@ class MainActivity : ComponentActivity() {
         store = SettingsStore(this)
         settings = store.load()
         synth.enabled = settings.soundEnabled
+        statusText = if (!settings.hasAiKey && settings.pcUrl.isBlank()) {
+            "오른쪽 위 ⚙ 에서 PC 주소와 AI 키를 넣어 주세요"
+        } else {
+            "부엉아, 하고 불러 보세요"
+        }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         setContent {
@@ -272,16 +277,22 @@ class MainActivity : ComponentActivity() {
             answerText = "무음 모드예요. 오른쪽 버튼으로 켜 주세요."
             return
         }
+        if (!hasPermission(Manifest.permission.RECORD_AUDIO)) {
+            answerText = "마이크 권한을 허용해 주세요."
+            requestPermissions()
+            return
+        }
         onWake()
         if (voice == null) startVoice()
         voice?.listenOnce()
     }
 
-    private fun toggleMute() {
-        muted = !muted
-        synth.enabled = settings.soundEnabled && !muted
-        voice?.muted = muted
-        if (muted) {
+    private fun setMuted(on: Boolean) {
+        if (muted == on) return
+        muted = on
+        synth.enabled = settings.soundEnabled && !on
+        voice?.muted = on
+        if (on) {
             voice?.stop()
             voice = null
             gaze?.release()
@@ -298,6 +309,8 @@ class MainActivity : ComponentActivity() {
             startVoice()
         }
     }
+
+    private fun toggleMute() = setMuted(!muted)
 
     private fun pulse(state: OwlState, mood: Mood, holdMs: Long = 1400) {
         owlState = state
@@ -339,8 +352,7 @@ class MainActivity : ComponentActivity() {
             }
 
             is Intent.Mute -> {
-                answerText = "무음 모드로 바꿀게요."
-                toggleMute()
+                setMuted(true)
             }
 
             is Intent.Volume -> {
