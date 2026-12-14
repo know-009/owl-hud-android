@@ -114,7 +114,7 @@ class MainActivity : ComponentActivity() {
         settings = store.load()
         synth.enabled = settings.soundEnabled
         statusText = if (!settings.hasAiKey && settings.pcUrl.isBlank()) {
-            "오른쪽 위 ⚙ 에서 PC 주소와 AI 키를 넣어 주세요"
+            "화면을 한 번 누르면 ⚙ 설정이 나와요 · PC 주소와 AI 키를 넣어 주세요"
         } else {
             "부엉아, 하고 불러 보세요"
         }
@@ -264,7 +264,7 @@ class MainActivity : ComponentActivity() {
         }
         startCamera()
         startVoice()
-        statusText = if (settings.hasAiKey) "부엉아, 하고 불러 보세요" else "⚙ 에서 AI 키를 넣어 주세요"
+        statusText = if (settings.hasAiKey) "부엉아, 하고 불러 보세요" else "화면을 눌러 ⚙ 에서 AI 키를 넣어 주세요"
     }
 
     private fun startSleepWatcher() {
@@ -391,7 +391,7 @@ class MainActivity : ComponentActivity() {
         pc?.send(action, args) ?: false
 
     private fun offline() {
-        reply("PC가 연결되지 않았어요. ⚙ 설정에서 PC 주소를 확인하고, PC에서 에이전트를 켜 주세요.")
+        reply("PC가 연결되지 않았어요. 화면을 눌러 ⚙ 설정에서 PC 주소를 확인하고, PC에서 에이전트를 켜 주세요.")
         owlState = OwlState.ERROR
         synth.play(Mood.FAIL)
         scope.launch {
@@ -498,7 +498,7 @@ class MainActivity : ComponentActivity() {
 
     private fun askAi(prompt: String) {
         if (!settings.hasAiKey) {
-            reply("AI 키가 없어요. ⚙ 설정에서 Groq 또는 Gemini 키를 넣어 주세요.")
+            reply("AI 키가 없어요. 화면을 눌러 ⚙ 설정에서 Groq 또는 Gemini 키를 넣어 주세요.")
             owlState = OwlState.ERROR
             synth.play(Mood.FAIL)
             scope.launch {
