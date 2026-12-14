@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="hud_bg">#FF0B0E18</color>
+    <color name="hud_bg_deep">#FF151A2C</color>
+    <color name="owl_gold">#FFE8B33A</color>
+</resources>
