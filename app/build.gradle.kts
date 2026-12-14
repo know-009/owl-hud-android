@@ -1,3 +1,7 @@
+import java.io.File
+import java.security.KeyStore
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -30,7 +34,7 @@ android {
                 System.getenv("OWL_DEBUG_KEYSTORE"),
                 System.getenv("HOME")?.let { "$it/.android/debug.keystore" },
                 System.getProperty("user.home")?.let { "$it/.android/debug.keystore" }
-            ).map { java.io.File(it) }
+            ).map { File(it) }
             val picked = candidates.firstOrNull { it.isFile }
             println("[owl] debug keystore 후보: " + candidates.joinToString { "${it.absolutePath}(exists=${it.isFile})" })
             if (picked != null) {
@@ -40,9 +44,9 @@ android {
                 keyPassword = "android"
                 println("[owl] debug 서명 키 = ${picked.absolutePath}")
                 runCatching {
-                    val ks = java.security.KeyStore.getInstance(picked, "android".toCharArray())
+                    val ks = KeyStore.getInstance(picked, "android".toCharArray())
                     val cert = ks.getCertificate("androiddebugkey")
-                    val md = java.security.MessageDigest.getInstance("SHA-256")
+                    val md = MessageDigest.getInstance("SHA-256")
                     val fp = md.digest(cert.encoded).joinToString(":") { "%02X".format(it) }
                     println("[owl] debug keystore cert SHA-256 = $fp")
                 }.onFailure { println("[owl] debug keystore 읽기 실패: ${it.message}") }
